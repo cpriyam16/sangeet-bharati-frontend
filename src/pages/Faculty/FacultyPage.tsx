@@ -1,39 +1,9 @@
 import { useEffect, useState, type SubmitEvent } from 'react'
-import MainImage from '../../assets/images/main.jpg'
-import canadianTalentImage from '../../assets/images/online-concert.jpg'
-import mashurasthakaImage from '../../assets/images/mashurasthaka.jpg'
-import sandArtistImage from '../../assets/images/sand-artist.png'
+import { origin, useSubmission, useCollection } from '../../api'
 import { useFormValidation } from '../../hooks/useFormValidation'
-import { composeValidators, email, notPast, phone, required, type FieldErrors } from '../../utils/validation'
+import { localToday, composeValidators, email, notPast, phone, required, type FieldErrors } from '../../utils/validation'
 
-const faculty = [
-  {
-    name: 'Vinayak Hegde',
-    role: 'Hindustani Vocal Faculty',
-    bio: 'A celebrated vocalist known for her nuanced taan work and mentorship in classical repertoire.',
-    image: MainImage,
-  },
-  {
-    name: 'Pandit Rohan K. Das',
-    role: 'Tabla & Rhythm Mentor',
-    bio: 'Brings precision, creativity, and rhythmic storytelling to every lesson and ensemble practice.',
-    image: canadianTalentImage,
-  },
-  {
-    name: 'Smt. Meera Nair',
-    role: 'Bharatanatyam Specialist',
-    bio: 'Helps students connect posture, story, and expression through disciplined, artist-led training.',
-    image: mashurasthakaImage,
-  },
-  {
-    name: 'Prof. Vikas Raman',
-    role: 'Music Theory & Composition',
-    bio: 'Guides aspiring musicians through taal structures, theory, and contemporary musical exploration.',
-    image: sandArtistImage,
-  },
-]
-
-type FacultyMember = (typeof faculty)[number]
+type FacultyMember = { id: number; name: string; designation: string; bio: string; image_url: string | null }
 
 function PageHero({ eyebrow, title, description }: Readonly<{ eyebrow: string; title: string; description: string }>) {
   return (
@@ -49,7 +19,6 @@ function PageHero({ eyebrow, title, description }: Readonly<{ eyebrow: string; t
   )
 }
 
-const todayIso = new Date().toISOString().split('T')[0]
 
 type BookingField = 'name' | 'email' | 'phone' | 'date' | 'time'
 
@@ -65,7 +34,7 @@ function BookingModal({
   person,
   values,
   errors,
-  isSubmitted,
+  isSubmitted, pending, failure,
   onChange,
   onBlur,
   onSubmit,
@@ -75,6 +44,8 @@ function BookingModal({
   values: Record<BookingField, string>
   errors: FieldErrors<BookingField>
   isSubmitted: boolean
+  pending: boolean
+  failure: string
   onChange: (field: BookingField, value: string) => void
   onBlur: (field: BookingField) => void
   onSubmit: (event: SubmitEvent<HTMLFormElement>) => void
@@ -89,9 +60,9 @@ function BookingModal({
         </button>
         <p className="eyebrow">Book with faculty</p>
         <h3 id="faculty-booking-title">{person.name}</h3>
-        <p className="booking-role">{person.role}</p>
+        <p className="booking-role">{person.designation}</p>
         <p className="booking-rate">
-          <strong>$100</strong> <span>/ hour class</span>
+          Times are in {Intl.DateTimeFormat().resolvedOptions().timeZone}. We’ll confirm availability and fees.
         </p>
 
         <form className="booking-form" onSubmit={onSubmit} noValidate>
@@ -144,7 +115,7 @@ function BookingModal({
                 type="date"
                 placeholder="Preferred date"
                 className={`form-control${errors.date ? ' is-invalid' : ''}`}
-                min={todayIso}
+                min={localToday()}
                 value={values.date}
                 onChange={(event) => onChange('date', event.target.value)}
                 onBlur={() => onBlur('date')}
@@ -170,8 +141,10 @@ function BookingModal({
             <p className="booking-success">Thanks. Our team will contact you shortly to confirm your class.</p>
           ) : null}
 
-          <button type="submit" className="btn btn-gold full-width">
-            Request class slot
+          <input hidden name="website" autoComplete="off" />
+          {failure && <p role="alert" className="field-error">{failure}</p>}
+          <button disabled={pending || isSubmitted} type="submit" className="btn btn-gold full-width">
+            {pending ? 'Sending…' : isSubmitted ? 'Request sent' : 'Request class slot'}
           </button>
         </form>
       </div>
@@ -181,7 +154,8 @@ function BookingModal({
 
 export default function FacultyPage() {
   const [selectedFaculty, setSelectedFaculty] = useState<FacultyMember | null>(null)
-  const [isSubmitted, setIsSubmitted] = useState(false)
+  const { data, failed } = useCollection<{ data: FacultyMember[] }>('faculty')
+  const { send, clear, pending, failure, isSubmitted } = useSubmission('booking-requests')
   const { values, errors, handleChange, handleBlur, validateAll, reset } = useFormValidation<BookingField>(
     { name: '', email: '', phone: '', date: '', time: '' },
     bookingRules,
@@ -189,7 +163,7 @@ export default function FacultyPage() {
 
   useEffect(() => {
     const onEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      if (!pending && event.key === 'Escape') {
         setSelectedFaculty(null)
       }
     }
@@ -203,24 +177,26 @@ export default function FacultyPage() {
       window.removeEventListener('keydown', onEscape)
       document.body.style.overflow = ''
     }
-  }, [selectedFaculty])
+  }, [selectedFaculty, pending])
 
   const handleBookClass = (person: FacultyMember) => {
     setSelectedFaculty(person)
-    setIsSubmitted(false)
+    clear()
     reset()
   }
 
   const closeModal = () => {
+    if (pending) return
     setSelectedFaculty(null)
-    setIsSubmitted(false)
+    clear()
   }
 
-  const handleModalSubmit = (event: SubmitEvent<HTMLFormElement>) => {
+  const handleModalSubmit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (validateAll()) {
-      setIsSubmitted(true)
-    }
+    if (!selectedFaculty || isSubmitted || !validateAll()) return
+    await send(event.currentTarget, {
+      ...values, teacher_id: selectedFaculty.id, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    })
   }
 
   return (
@@ -233,11 +209,13 @@ export default function FacultyPage() {
 
       <section className="section-pad">
         <div className="container card-grid four-up">
-          {faculty.map((person) => (
-            <article className="faculty-card" key={person.name}>
-              <img src={person.image} alt={person.name} className="faculty-photo" />
+          {!data && <p role="status">{failed ? 'Faculty could not be loaded. Please refresh.' : 'Loading faculty…'}</p>}
+          {data?.data.length === 0 && <p>Faculty profiles will be available soon.</p>}
+          {data?.data.map((person) => (
+            <article className="faculty-card" key={person.id}>
+              {person.image_url && <img src={origin + person.image_url} alt={person.name} className="faculty-photo" />}
               <h3>{person.name}</h3>
-              <p className="faculty-role">{person.role}</p>
+              <p className="faculty-role">{person.designation}</p>
               <p>{person.bio}</p>
               <button
                 type="button"
@@ -256,7 +234,7 @@ export default function FacultyPage() {
           person={selectedFaculty}
           values={values}
           errors={errors}
-          isSubmitted={isSubmitted}
+          isSubmitted={isSubmitted} pending={pending} failure={failure}
           onChange={handleChange}
           onBlur={handleBlur}
           onSubmit={handleModalSubmit}

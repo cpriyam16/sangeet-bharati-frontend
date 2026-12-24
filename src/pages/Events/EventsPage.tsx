@@ -1,70 +1,9 @@
 import { useState } from 'react'
 
-const events = [
-  // ── Upcoming ──────────────────────────────────────────────
-  {
-    date: '12 Oct',
-    fullDate: '2026-10-12',
-    title: 'Navarasa Festival',
-    copy: 'A multi-day celebration of music, dance, and storytelling for families and cultural circles.',
-    tag: 'Annual Festival',
-  },
-  {
-    date: '27 Oct',
-    fullDate: '2026-10-27',
-    title: 'Raga Workshop Series',
-    copy: 'An interactive learning experience for beginners and intermediate learners across vocal styles.',
-    tag: 'Workshop',
-  },
-  {
-    date: '09 Nov',
-    fullDate: '2026-11-09',
-    title: 'Young Artists Showcase',
-    copy: 'Students present recitals and choreography in a beautifully curated evening of live performance.',
-    tag: 'Performance',
-  },
-  {
-    date: '22 Nov',
-    fullDate: '2026-11-22',
-    title: 'Carnatic Strings Ensemble',
-    copy: 'An evening of veena, violin, and mridangam — a classical concert for all music lovers.',
-    tag: 'Concert',
-  },
-  // ── Past ──────────────────────────────────────────────────
-  {
-    date: '14 Sep',
-    fullDate: '2026-09-14',
-    title: 'Monsoon Melody Night',
-    copy: 'A soulful evening of semi-classical vocals celebrating the monsoon season through song.',
-    tag: 'Concert',
-  },
-  {
-    date: '02 Sep',
-    fullDate: '2026-09-02',
-    title: 'Bharatanatyam Arangetram',
-    copy: 'The grand debut of our senior student in a solo Bharatanatyam performance — a milestone celebration.',
-    tag: 'Performance',
-  },
-  {
-    date: '10 Aug',
-    fullDate: '2026-08-10',
-    title: 'Summer Intensives 2026',
-    copy: 'Week-long deep-dive workshops in Hindustani vocals, Carnatic rhythm, and classical dance forms.',
-    tag: 'Workshop',
-  },
-  {
-    date: '28 Jul',
-    fullDate: '2026-07-28',
-    title: 'Guru Purnima Celebration',
-    copy: 'Annual tribute to our teachers — an evening of gratitude, music, and community gathering.',
-    tag: 'Annual Festival',
-  },
-]
+import { origin, useCollection } from '../../api'
 
-const TODAY = new Date().toISOString().slice(0, 10)
-
-const upcomingEvents = events.filter((e) => e.fullDate >= TODAY)
-const pastEvents = events.filter((e) => e.fullDate < TODAY)
+type AcademyEvent = { image_url: string | null; id: number; title: string; category: string; description: string; event_date: string }
+const formatter = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' })
 
 type Tab = 'upcoming' | 'past'
 
@@ -87,10 +26,11 @@ interface EventCardProps {
   title: string
   copy: string
   tag: string
+  image: string | null
   isPast?: boolean
 }
 
-function EventCard({ date, title, copy, tag, isPast }: Readonly<EventCardProps>) {
+function EventCard({ image, date, title, copy, tag, isPast }: Readonly<EventCardProps>) {
   return (
     <article className={`event-card${isPast ? ' event-card--past' : ''}`}>
       <div className="event-date">
@@ -100,6 +40,7 @@ function EventCard({ date, title, copy, tag, isPast }: Readonly<EventCardProps>)
         <span className="tag">{tag}</span>
         <h3>{title}</h3>
         <p>{copy}</p>
+        {image && <img src={origin + image} loading="lazy" className="img-fluid mt-3 rounded" alt="" />}
       </div>
     </article>
   )
@@ -116,6 +57,9 @@ function EmptyState({ message }: Readonly<{ message: string }>) {
 export default function EventsPage() {
   const [activeTab, setActiveTab] = useState<Tab>('upcoming')
 
+  const { data, failed } = useCollection<Record<Tab, AcademyEvent[]>>('events')
+  const upcomingEvents = data?.upcoming ?? []
+  const pastEvents = data?.past ?? []
   const displayedEvents = activeTab === 'upcoming' ? upcomingEvents : pastEvents
 
   return (
@@ -161,10 +105,11 @@ export default function EventsPage() {
             aria-labelledby={`tab-${activeTab}`}
             className="events-tab-panel"
           >
-            {displayedEvents.length > 0 ? (
+            {!data ? <EmptyState message={failed ? 'Events could not be loaded. Please refresh.' : 'Loading events…'} /> : displayedEvents.length > 0 ? (
               <div className="event-list">
                 {displayedEvents.map((event) => (
-                  <EventCard key={event.title} isPast={activeTab === 'past'} {...event} />
+                  <EventCard key={event.id} image={event.image_url} isPast={activeTab === 'past'} title={event.title} tag={event.category}
+                    copy={event.description} date={formatter.format(new Date(event.event_date))} />
                 ))}
               </div>
             ) : (

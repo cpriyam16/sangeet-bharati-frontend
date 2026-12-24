@@ -36,11 +36,16 @@ export const minLength =
   (value) =>
     value.trim().length >= min ? undefined : (message ?? `Must be at least ${min} characters`)
 
+export function localToday() {
+  const now = new Date()
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
+}
+
 export const notPast =
   (message = 'Please choose a date from today onward'): Validator =>
   (value) => {
     if (!value.trim()) return undefined
-    const today = new Date().toISOString().split('T')[0]
+    const today = localToday()
     return value >= today ? undefined : message
   }
 
