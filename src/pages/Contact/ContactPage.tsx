@@ -1,4 +1,5 @@
-import { useState, type SubmitEvent } from 'react'
+import { useSubmission } from '../../api'
+import { type SubmitEvent } from 'react'
 import { useFormValidation } from '../../hooks/useFormValidation'
 import { composeValidators, email, minLength, required } from '../../utils/validation'
 
@@ -31,18 +32,15 @@ function PageHero({ eyebrow, title, description }: Readonly<{ eyebrow: string; t
 }
 
 export default function ContactPage() {
-  const [isSubmitted, setIsSubmitted] = useState(false)
+  const { send, clear, pending, failure, isSubmitted } = useSubmission('enquiries')
   const { values, errors, handleChange, handleBlur, validateAll, reset } = useFormValidation<ContactField>(
     { name: '', email: '', message: '' },
     contactRules,
   )
 
-  const handleSubmit = (event: SubmitEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (validateAll()) {
-      setIsSubmitted(true)
-      reset()
-    }
+    if (validateAll() && await send(event.currentTarget, values)) reset()
   }
 
   return (
@@ -57,7 +55,7 @@ export default function ContactPage() {
         <div className="container contact-grid">
           <div className="contact-card">
             <h3>Get in touch</h3>
-            <form className="contact-form" onSubmit={handleSubmit} noValidate>
+            <form className="contact-form" onInput={clear} onSubmit={handleSubmit} noValidate>
               <div className="form-floating">
                 <input
                   id="contact-name"
@@ -102,8 +100,10 @@ export default function ContactPage() {
 
               {isSubmitted ? <p className="booking-success">Thanks for reaching out. We will respond shortly.</p> : null}
 
-              <button type="submit" className="btn btn-gold full-width">
-                Send enquiry
+              <input hidden name="website" autoComplete="off" />
+              {failure && <p role="alert" className="field-error">{failure}</p>}
+              <button disabled={pending} type="submit" className="btn btn-gold full-width">
+                {pending ? 'Sending…' : 'Send enquiry'}
               </button>
             </form>
           </div>
